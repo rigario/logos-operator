@@ -1,6 +1,6 @@
 # Logos Operator
 
-A dark theme for Hermes Desktop. A white rabbit dissolves into falling code, then settles on the prompt. Press and drag to light a trail of characters. The reading area stays dark, and the rain pauses while you type.
+A dark theme for Hermes Desktop. A white rabbit dissolves into falling code, bounds into the distance, then turns back and settles on the prompt. A soft spotlight follows the rabbit while the rain falls independently. Press and drag to light a trail of characters. The reading area stays dark, and the rain pauses while you type.
 
 ![Logos Operator in a fresh Hermes Desktop chat](docs/preview.png)
 

@@ -131,7 +131,7 @@ function speak(line) {
 export default {
   id,
   name: "Logos Operator",
-  version: "0.2.2",
+  version: "0.2.3",
   defaultEnabled: false,
   register(ctx) {
     context = ctx;
@@ -447,7 +447,7 @@ function mount(node) {
     }
     portrait();
     const pix = a.getImageData(0, 0, 1620, 1200).data;
-    return function render(seconds, W, H) {
+    return function render(seconds, W, H, startSize) {
       if (frame.width !== W) frame.width = W;
       if (frame.height !== H) frame.height = H;
       ctx.reset();
@@ -456,9 +456,7 @@ function mount(node) {
       const zoom = ease((v - 0.025) / 0.373),
         rain = ease((v - 0.145) / 0.225),
         ink = ease((v - 0.062) / 0.226),
-        move = clamp((v - 0.545) / 0.355),
-        show = ease((v - 0.48) / 0.15),
-        fade = ease((v - 0.86) / 0.14);
+        show = ease((v - 0.4) / 0.12);
       const mid = W / 2,
         scale = mix(
           Math.max(W / 810, H / 625) * 1.39,
@@ -467,37 +465,15 @@ function mount(node) {
         ),
         tx = mid - Math.min(W * 0.105, 62 * scale) * (1 - zoom),
         ty = H * (0.52 - 0.02 * zoom);
-      const active = ease((v - 0.475) / 0.07) * (1 - ease((v - 0.9) / 0.08)),
-        phase = (move * 2) % 1,
-        body = anatomy(
-          phase,
-          active,
-          0.19 * Math.sin(phase * 6.28 - 0.8) * active +
-            0.23 * Math.exp(-(((v - 0.438) * 65) ** 2)),
-        );
-      const pull = ease((v - 0.407) / 0.14),
-        target = W * 0.38,
-        size =
-          mix(
-            mix(Math.min(W / 385, H / 245), Math.min(W / 221, H / 142), zoom),
-            Math.min(1.32, W / 398, H / 210),
-            pull,
-          ) *
-            (1 - 0.18 * move) +
-          ease((v - 0.89) / 0.11) *
-            0.82 *
-            (Math.min(1.75, W / 305, H / 170) -
-              Math.min(1.32, W / 398, H / 210));
-      const travel =
-        phase < 0.13
-          ? phase * 0.7
-          : phase < 0.65
-            ? 0.091 + (phase - 0.13) * 1.247
-            : phase < 0.87
-              ? 0.73944 + (phase - 0.65) * 0.77
-              : 0.90884 + (phase - 0.87) * 0.70123;
-      const rx = tx + target * (Math.floor(move * 2) + travel - 1) * pull,
-        ground = mix(ty + size * 49, H, pull);
+      const pull = ease((seconds - 1.7) / 1.05),
+        size = mix(
+          mix(Math.min(W / 385, H / 245), Math.min(W / 221, H / 142), zoom),
+          startSize,
+          pull,
+        ),
+        rx = tx,
+        ground = ty + size * 49;
+      anatomy(0, 0, 0.23 * Math.exp(-(((v - 0.438) * 65) ** 2)));
       const cell = Math.max(4, Math.min(7, W / 114)),
         row = cell * 1.33;
       ctx.fillStyle = colors.background;
@@ -542,9 +518,9 @@ function mount(node) {
             let lum = mix(
               Math.max(0, skin - 0.04) * (0.73 + 1.02 * n + light) +
                 presence * 0.12,
-              beam * (1 - 0.42 * show - 0.53 * fade) +
+              beam * (1 - 0.42 * show) +
                 presence * (0.23 + 0.33 * show) +
-                light * 0.35 * (1 - fade),
+                light * 0.35,
               rain,
             );
             ctx.globalAlpha =
@@ -606,26 +582,13 @@ function mount(node) {
       ctx.fillStyle = "#010503";
       ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = "destination-in";
-      let feather = ctx.createRadialGradient(
-        W * 0.5,
-        H * 0.55,
-        0,
-        W * 0.5,
-        H * 0.55,
-        W * 0.59,
-      );
-      feather.addColorStop(0, "#fff");
-      feather.addColorStop(0.55, "#fff");
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(W / 2, H / 2);
+      const feather = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      feather.addColorStop(0.52, "white");
       feather.addColorStop(1, "transparent");
       ctx.fillStyle = feather;
-      ctx.fillRect(0, 0, W, H);
-      const rim = ctx.createLinearGradient(0, 0, 0, H);
-      rim.addColorStop(0, "transparent");
-      rim.addColorStop(0.13, "#fff");
-      rim.addColorStop(0.86, "#fff");
-      rim.addColorStop(1, "transparent");
-      ctx.fillStyle = rim;
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(-1, -1, 2, 2);
       return frame;
     };
   }
@@ -726,6 +689,41 @@ function mount(node) {
     if (still.matches) paint();
     else if (!raf) schedule();
   }
+  function run(seconds, startY, startSize, endX, endY, endSize) {
+    const stride = 5 * clamp((seconds - 3.05) / 3.9),
+      i = Math.min(4, Math.floor(stride)),
+      phase = stride - i;
+    const reach = Math.min(w * 0.27, 260),
+      rise = Math.max(0, Math.min(startY - 105 * startSize - 36, endY * 0.19));
+    const stops = [
+      [w / 2, startY, startSize],
+      [w / 2 - reach * 0.58, startY - rise * 0.57, startSize * 0.83],
+      [w / 2 - reach, startY - rise, startSize * 0.67],
+      [
+        w / 2 - reach * 0.25,
+        mix(startY, endY, state.landing ? 0.04 : 0.32),
+        endSize * 1.08,
+      ],
+      [
+        mix(w / 2, endX, 0.62),
+        mix(startY, endY, state.landing ? 0.44 : 0.7),
+        endSize * 1.19,
+      ],
+      [endX, endY, endSize],
+    ];
+    const advance = mix(phase, ease(phase), 0.74),
+      [x, y, size] = stops[i].map((v, k) => mix(v, stops[i + 1][k], advance));
+    const turn = ease((seconds - 2.84) / 0.36) - ease((stride - 1.78) / 0.44);
+    return {
+      x,
+      y,
+      size,
+      phase,
+      facing: 1 - 2 * turn,
+      active:
+        ease((seconds - 2.99) / 0.22) * (1 - ease((seconds - 6.91) / 0.4)),
+    };
+  }
   function paint() {
     if (!state || w < 1 || h < 1) return;
     c.clearRect(0, 0, w, h);
@@ -735,7 +733,7 @@ function mount(node) {
         0.01,
         Math.min(state.fresh ? 1.28 : 0.85, rect.width / 355, by / 115),
       ),
-      bx = rect.left + rect.width * 0.88;
+      endX = rect.left + rect.width * 0.88;
     const elapsed = begin === null ? Infinity : clock - begin;
     const handoff = state.companion,
       finish = handoff ? 3.15 : 7.41;
@@ -759,11 +757,29 @@ function mount(node) {
       opening = null;
       begin = null;
     }
-    const transition = ease((elapsed - finish + 0.46) / 0.46);
+    const W = Math.floor(Math.min(460, rect.width)),
+      H = Math.floor(Math.min(205, by - 5));
+    const lift = state.landing ? Math.min(105, by - H) : (by - H) / 2;
+    const startSize = Math.min(1.24, W / 195, H / 157);
+    const transition = ease((elapsed - 2.36) / 0.44);
+    const moving = begin !== null && !handoff && transition > 0;
+    const flight = moving
+      ? run(
+          elapsed,
+          by - lift - H / 2 + 49 * startSize,
+          startSize,
+          endX,
+          by,
+          sz,
+        )
+      : null;
+    const bx = flight?.x ?? endX,
+      baseY = flight?.y ?? by,
+      scale = flight?.size ?? sz;
     const perched =
       !handoff &&
       state.prefs.mode !== "off" &&
-      (begin === null || transition > 0) &&
+      (begin === null || moving) &&
       by > 65 &&
       !state.scrolledUp &&
       !state.crowded;
@@ -793,7 +809,7 @@ function mount(node) {
       c.restore();
     }
     for (const col of cols) {
-      const close = perched && Math.abs(col.x - bx) < sz * 170;
+      const close = perched && Math.abs(col.x - bx) < scale * 170;
       if (!close && !col.lit.size) continue;
       const offset = clock * col.speed,
         offsetRows = offset / dy,
@@ -804,7 +820,8 @@ function mount(node) {
       for (let k = first - 1; k <= end; k++) {
         if (
           !col.lit.has(k) &&
-          (!close || Math.abs(k * dy + offset - by + sz * 44) > sz * 144)
+          (!close ||
+            Math.abs(k * dy + offset - baseY + scale * 44) > scale * 144)
         )
           continue;
         const y = k * dy + offset,
@@ -814,8 +831,8 @@ function mount(node) {
           near = perched
             ? Math.exp(
                 -(
-                  ((col.x - bx) / (sz * 79)) ** 2 +
-                  ((y - by + sz * 44) / (sz * 69)) ** 2
+                  ((col.x - bx) / (scale * 79)) ** 2 +
+                  ((y - baseY + scale * 44) / (scale * 69)) ** 2
                 ),
               )
             : 0;
@@ -857,16 +874,18 @@ function mount(node) {
       }
     }
     if (begin !== null) {
-      if (!opening) opening = makeOpening();
-      const W = Math.floor(Math.min(460, rect.width)),
-        H = Math.floor(Math.min(205, by - 5));
-      if (W < 1) return;
-      const frame = opening(elapsed, W, H);
-      c.globalAlpha = 1 - transition;
-      const approach = ease((elapsed - 3.0) / 3.95);
-      const left = mix((w - W) / 2, bx - W * 0.88, approach);
-      const lift = state.landing ? Math.min(105, by - H) : (by - H) / 2;
-      c.drawImage(frame, left, by - H - lift * (1 - approach));
+      const opacity = handoff
+        ? 1 - ease((elapsed - finish + 0.46) / 0.46)
+        : 1 - transition;
+      if (opacity > 0 && W > 0) {
+        opening ??= makeOpening();
+        c.globalAlpha = opacity;
+        c.drawImage(
+          opening(elapsed, W, H, startSize),
+          (w - W) / 2,
+          by - H - lift,
+        );
+      } else opening = null;
       if (state.prefs.text && by > 175) {
         const stage = elapsed < 1.5 ? 0 : elapsed < 3.12 ? 1 : 2;
         const line = [
@@ -901,17 +920,28 @@ function mount(node) {
       if (!perched) return;
     }
     if (perched) {
-      const pitch = Math.max(4, sz * 5.3);
-      for (let i = -19; i <= 19; i++) {
-        const x = bx + i * pitch,
+      const pitch = Math.max(4, 5.3 * sz),
+        radius = scale * 102;
+      for (
+        let i = Math.floor((bx - radius) / pitch);
+        i <= Math.ceil((bx + radius) / pitch);
+        i++
+      ) {
+        const x = i * pitch,
           phase = clock * (7 + noise(i + 27) * 8) + noise(i + 31) * 29;
-        for (let j = -28; j <= 6; j++) {
-          const y = by + (j + (phase % 1)) * pitch * 1.4,
+        const row = pitch * 1.4;
+        for (
+          let j = Math.floor((baseY - 1.55 * radius) / row);
+          j <= Math.ceil((baseY + 0.62 * radius) / row);
+          j++
+        ) {
+          const y = (j + (phase % 1)) * row,
             dist =
-              ((x - bx) / (sz * 66)) ** 2 +
-              ((y - by + sz * 47) / (sz * 68)) ** 2;
+              ((x - bx) / (scale * 66)) ** 2 +
+              ((y - baseY + scale * 47) / (scale * 68)) ** 2;
           const n = noise(i * 193 + j - Math.floor(phase));
-          c.globalAlpha = Math.exp(-dist * dist) * (0.44 + 0.54 * n);
+          c.globalAlpha =
+            transition * Math.exp(-dist * dist) * (0.44 + 0.54 * n);
           if ((state.fresh || y >= safeTop) && y < by && c.globalAlpha > 0.025)
             c.drawImage(
               atlas,
@@ -925,6 +955,29 @@ function mount(node) {
               pitch * 1.76,
             );
         }
+      }
+      if (flight) {
+        const { phase, active, facing } = flight;
+        anatomy(
+          phase,
+          active,
+          0.19 * Math.sin(phase * 2 * Math.PI - 0.8) * active,
+        );
+        g.globalCompositeOperation = "source-in";
+        g.fillStyle = "#010503";
+        g.fillRect(-100, -147, 200, 155);
+        g.globalCompositeOperation = "source-over";
+        c.save();
+        c.globalAlpha = transition;
+        c.translate(bx, baseY);
+        c.scale(
+          scale * (facing < 0 ? -1 : 1) * (0.52 + 0.48 * Math.abs(facing)),
+          scale,
+        );
+        c.drawImage(rig, -100, -147);
+        c.restore();
+        c.globalAlpha = 1;
+        return;
       }
       const t = clock % 13.7,
         pulse = (at, span) => Math.exp(-(((t - at) / span) ** 2)),
