@@ -26,17 +26,17 @@ const colors = {
   mutedForeground: "#afc0b6",
   popover: "#0b1511",
   popoverForeground: "#e4eee8",
-  primary: "#63da92",
+  primary: "#78ab91",
   primaryForeground: "#03140a",
   secondary: "#15241d",
   secondaryForeground: "#dcf3e5",
-  accent: "#163626",
+  accent: "#17372d",
   accentForeground: "#d0f9df",
   border: "#263b31",
   input: "#263b31",
-  ring: "#74e7a4",
-  midground: "#63da92",
-  composerRing: "#e2c36a",
+  ring: "#699d84",
+  midground: "#78ab91",
+  composerRing: "#568f73",
   destructive: "#fc8984",
   destructiveForeground: "#230704",
   sidebarBackground: "#050d09",
@@ -51,6 +51,12 @@ const theme = {
     "Ink, green digital rain and a white rabbit. Dark appearance recommended.",
   colors,
   darkColors: colors,
+  customCSS: `:root[data-shell="portal"][data-hermes-theme="logos-operator"]:not([data-portal-accent]) {
+    --portal-raw-accent: #28674f;
+    --portal-raw-accent-on: #f3faf6;
+    --portal-raw-accent-ink-dark: #89bca2;
+    --portal-raw-accent-ink-light: #225b45;
+  }`,
 };
 const defaults = {
   mode: "perched",
@@ -131,7 +137,7 @@ function speak(line) {
 export default {
   id,
   name: "Logos Operator",
-  version: "0.2.3",
+  version: "0.2.4",
   defaultEnabled: false,
   register(ctx) {
     context = ctx;
@@ -207,6 +213,8 @@ function Scene() {
     ref: node,
     "aria-hidden": true,
     style: {
+      position: "relative",
+      zIndex: 1,
       display: "block",
       width: "100%",
       height: "100%",
@@ -271,6 +279,7 @@ function mount(node) {
     clock = 0,
     bunny = null,
     stamp = null,
+    wake = 0,
     raf = 0,
     begin = null,
     opening = null,
@@ -604,20 +613,18 @@ function mount(node) {
     pen.fillStyle = t;
     [...letters].forEach((ch, j) => pen.fillText(ch, j * 32 + 16, k * 36 + 18));
   });
-  // Cache a seamless period per column. Only lit drops and the rabbit halo need per-frame glyphs.
+  const rows = 36;
   function strip(col) {
     const image = canvas();
     image.width = 12;
-    image.height = col.period * dy;
+    image.height = rows * dy;
     const pen = image.getContext("2d");
-    for (let i = 0; i < col.period; i++) {
-      const trail = (col.seed + col.period - i) % col.period;
+    for (let i = 0; i < rows; i++) {
+      const trail = (col.seed + rows - i) % rows;
       const idx = (Math.imul(i, 17431) ^ Math.imul(col.seed, 7537)) >>> 0;
       pen.globalAlpha =
         0.014 +
-        Math.pow(1 - trail / col.period, 3) *
-          (0.5 + (0.5 * (idx % 47)) / 47) *
-          0.103;
+        Math.pow(1 - trail / rows, 3) * (0.5 + (0.5 * (idx % 47)) / 47) * 0.103;
       pen.drawImage(
         atlas,
         (idx % letters.length) * 32,
@@ -632,12 +639,143 @@ function mount(node) {
     }
     return image;
   }
-  let typingUntil = 0,
-    visible = true;
+  let visible = true;
+  const plane = () => {
+    const el = document.createElement("div");
+    el.style.cssText =
+      "position:absolute;inset:0;overflow:hidden;pointer-events:none";
+    el.setAttribute("aria-hidden", "true");
+    node.after(el);
+    return el;
+  };
+  const glow = plane(),
+    field = plane();
+  const streams = new Map();
+  function scroll(parent, image, period, speed) {
+    image.style.cssText =
+      "position:absolute;left:0;top:0;will-change:transform";
+    parent.append(image);
+    const anim = image.animate(
+      [
+        { transform: `translate3d(0,-${period}px,0)` },
+        { transform: "translate3d(0,0,0)" },
+      ],
+      {
+        duration: (period * 1000) / speed,
+        iterations: Infinity,
+        easing: `steps(${Math.round((period * 30) / speed)})`,
+      },
+    );
+    anim.currentTime = clock * 1000;
+    streams.set(image, anim);
+  }
+  function motion() {
+    for (const [image, anim] of streams) {
+      const play =
+        w &&
+        h &&
+        visible &&
+        !document.hidden &&
+        !still.matches &&
+        !image.parentNode.hidden;
+      if (play && anim.playState !== "running") anim.play();
+      else if (!play && anim.playState !== "paused") anim.pause();
+    }
+  }
+  const fallSpeed = 108;
+  function rain() {
+    for (const image of [...field.children]) {
+      streams.get(image).cancel();
+      streams.delete(image);
+      image.remove();
+    }
+    if (!state.prefs.rain) return;
+    const period = dy * rows;
+
+    const image = canvas();
+    image.width = w;
+    image.height = h + period;
+    const ink = image.getContext("2d");
+    for (const col of cols) {
+      const ribbon = strip(col);
+      for (let y = -dy / 2; y < image.height; y += period)
+        ink.drawImage(ribbon, col.x - 6, Math.round(y));
+    }
+    scroll(field, image, period, fallSpeed);
+  }
+  function weave(pitch, seed) {
+    const sheet = canvas();
+    sheet.width = 288;
+    sheet.height = 336;
+    const ink = sheet.getContext("2d");
+    const height = pitch * 1.4;
+    for (let i = 0; i * pitch < 300; i++)
+      for (let j = 0; j * height < 336; j++) {
+        const k = seed + i * 193 + j,
+          v = noise(k),
+          y = (j * height + noise(i + seed) * 336) % 336;
+        ink.globalAlpha = 0.44 + 0.54 * v;
+        for (const top of [y, y - 336])
+          ink.drawImage(
+            atlas,
+            Math.floor(v * letters.length) * 32,
+            v > 0.78 ? 72 : 36,
+            32,
+            36,
+            i * pitch - pitch * 0.78,
+            top,
+            pitch * 1.56,
+            height * 1.26,
+          );
+      }
+    return sheet;
+  }
+  function spotlight(x, y, scale, top, bottom, opacity) {
+    if (!glow.childElementCount) {
+      glow.style.width = "288px";
+      glow.style.height = "256px";
+      glow.style.transformOrigin = "0 0";
+      glow.style.maskImage =
+        "radial-gradient(circle,black 12%,#000c 30%,#0003 47%,transparent 64%)";
+      const image = canvas();
+      image.width = 288;
+      image.height = 592;
+      const ink = image.getContext("2d");
+      ink.drawImage(weave(6, 8), 0, 0);
+      ink.drawImage(weave(10, 41), 0, 0);
+      ink.drawImage(image, 0, 0, 288, 256, 0, 336, 288, 256);
+      scroll(glow, image, 336, 144);
+    }
+    glow.style.transform = `translate(${x - 144 * scale}px,${y - 175 * scale}px) scale(${scale})`;
+    glow.style.opacity = opacity;
+    glow.style.clipPath = `inset(${Math.max(0, 175 + (top - y) / scale)}px 0 ${Math.max(0, 81 + (y - bottom) / scale)}px)`;
+  }
+
   function update(chat) {
     // The return-visit panel pushes the landing prompt down and fills the space above it.
     const crowded = chat.landing && chat.composer.top > chat.height * 0.65;
     chat = { ...chat, crowded, fresh: chat.fresh && !crowded };
+    if (
+      state &&
+      w === Math.round(chat.width) &&
+      h === Math.round(chat.height) &&
+      [
+        "fresh",
+        "sessionId",
+        "landing",
+        "companion",
+        "scrolledUp",
+        "focused",
+        "crowded",
+        "prefs",
+      ].every((k) => chat[k] === state[k]) &&
+      ["left", "top", "width"].every(
+        (k) => chat.composer[k] === state.composer[k],
+      ) &&
+      node.width === Math.round(w * Math.min(2, devicePixelRatio || 1))
+    )
+      return;
+    advance();
     if (
       !state ||
       chat.fresh !== state.fresh ||
@@ -665,12 +803,17 @@ function mount(node) {
     w = Math.round(chat.width);
     h = Math.round(chat.height);
     if (w < 1 || h < 1) {
-      cancelAnimationFrame(raf);
-      raf = 0;
+      motion();
+      stamp = null;
+      cancel();
       return;
     }
     const d = Math.min(2, devicePixelRatio || 1);
-    if (node.width !== Math.round(w * d) || node.height !== Math.round(h * d)) {
+    if (
+      !cols.length ||
+      node.width !== Math.round(w * d) ||
+      node.height !== Math.round(h * d)
+    ) {
       node.width = Math.round(w * d);
       node.height = Math.round(h * d);
       c.setTransform(d, 0, 0, d, 0, 0);
@@ -680,14 +823,27 @@ function mount(node) {
           cols[i] || {
             x: i * dx + 5,
             seed: Math.floor(noise(21 + i) * 650),
-            speed: 66 + noise(i + 19) * 106,
-            period: 20 + Math.floor(noise(41 + i) * 34),
+
             lit: new Map(),
           },
       );
+      if (chat.prefs.rain && !field.hidden) rain();
     }
-    if (still.matches) paint();
-    else if (!raf) schedule();
+    if (chat.prefs.rain === field.hidden) rain();
+    field.hidden = !chat.prefs.rain;
+    const { left, top, width } = chat.composer;
+    const a = chat.fresh ? top : 0,
+      b = chat.fresh
+        ? top + 62
+        : Math.max(0, top - (chat.scrolledUp ? 0 : 100));
+    const pad = chat.fresh ? 0 : 14;
+    field.style.clipPath =
+      (chat.fresh && b >= h) ||
+      (!chat.fresh && left <= pad && left + width + pad >= w)
+        ? `inset(${chat.fresh ? 0 : b}px 0 ${Math.max(0, h - top)}px)`
+        : `polygon(evenodd,0 0,100% 0,100% ${chat.fresh ? h : top}px,0 ${chat.fresh ? h : top}px,0 0,${left - pad}px ${a}px,${left + width + pad}px ${a}px,${left + width + pad}px ${b}px,${left - pad}px ${b}px,${left - pad}px ${a}px,0 0)`;
+    motion();
+    request();
   }
   function run(seconds, startY, startSize, endX, endY, endSize) {
     const stride = 5 * clamp((seconds - 3.05) / 3.9),
@@ -784,63 +940,22 @@ function mount(node) {
       !state.scrolledUp &&
       !state.crowded;
     const safeTop = by - (state.fresh ? 162 : 100);
-    if (state.prefs.rain) {
-      c.save();
-      c.globalAlpha = 1;
-      for (const col of cols) {
-        const image = (col.image ??= strip(col));
-        const top =
-          ((clock * col.speed) % image.height) - image.height - dy / 2;
-        for (let y = top; y < h; y += image.height)
-          c.drawImage(image, col.x - 6, Math.round(y));
-      }
-      c.globalCompositeOperation = "destination-out";
-      c.globalAlpha = 0.925;
-      if (state.fresh) c.fillRect(rect.left, by, rect.width, 62);
-      else {
-        c.fillRect(
-          rect.left - 14,
-          0,
-          rect.width + 28,
-          state.scrolledUp ? by : safeTop,
-        );
-        c.fillRect(0, by, w, h - by);
-      }
-      c.restore();
+    if (glow.hidden === perched) {
+      glow.hidden = !perched;
+      motion();
     }
     for (const col of cols) {
-      const close = perched && Math.abs(col.x - bx) < scale * 170;
-      if (!close && !col.lit.size) continue;
-      const offset = clock * col.speed,
-        offsetRows = offset / dy,
-        first = Math.floor(-offsetRows),
-        end = Math.ceil((h - offset) / dy);
-      for (const k of col.lit.keys())
-        if (k * dy + offset > h + dy) col.lit.delete(k);
-      for (let k = first - 1; k <= end; k++) {
-        if (
-          !col.lit.has(k) &&
-          (!close ||
-            Math.abs(k * dy + offset - baseY + scale * 44) > scale * 144)
-        )
+      if (!col.lit.size) continue;
+      const offset = clock * fallSpeed;
+      for (const [k, light] of col.lit) {
+        const y = k * dy + offset;
+        if (y > h + dy) {
+          col.lit.delete(k);
           continue;
-        const y = k * dy + offset,
-          trail = (((col.seed - k) % col.period) + col.period) % col.period,
-          idx = (Math.imul(k, 17431) ^ Math.imul(col.seed, 7537)) >>> 0;
-        const light = col.lit.get(k) || 0,
-          near = perched
-            ? Math.exp(
-                -(
-                  ((col.x - bx) / (scale * 79)) ** 2 +
-                  ((y - baseY + scale * 44) / (scale * 69)) ** 2
-                ),
-              )
-            : 0;
-        const flicker = (idx % 47) / 47,
-          base = Math.pow(1 - trail / col.period, 3) * (0.5 + 0.5 * flicker);
-        let alpha =
-          near * (0.68 + 0.32 * base) * (begin === null ? 1 : transition);
-        if (light) alpha = Math.max(alpha, light * (0.76 + 0.24 * flicker));
+        }
+        if (y < -dy) continue;
+        const idx = (Math.imul(k, 17431) ^ Math.imul(col.seed, 7537)) >>> 0;
+        let alpha = light * (0.76 + (0.24 * (idx % 47)) / 47);
         const protectedArea = state.fresh
           ? y >= by &&
             y < by + 62 &&
@@ -852,14 +967,7 @@ function mount(node) {
         if (protectedArea) alpha *= 0.075;
         if (alpha < 0.012) continue;
         c.globalAlpha = Math.min(1, alpha);
-        let tone =
-          light > 0.82
-            ? 3
-            : light > 0.56
-              ? 2
-              : light || near > 0.15 || trail < 5
-                ? 1
-                : 0;
+        const tone = light > 0.82 ? 3 : light > 0.56 ? 2 : 1;
         c.drawImage(
           atlas,
           (idx % letters.length) * 32,
@@ -920,42 +1028,7 @@ function mount(node) {
       if (!perched) return;
     }
     if (perched) {
-      const pitch = Math.max(4, 5.3 * sz),
-        radius = scale * 102;
-      for (
-        let i = Math.floor((bx - radius) / pitch);
-        i <= Math.ceil((bx + radius) / pitch);
-        i++
-      ) {
-        const x = i * pitch,
-          phase = clock * (7 + noise(i + 27) * 8) + noise(i + 31) * 29;
-        const row = pitch * 1.4;
-        for (
-          let j = Math.floor((baseY - 1.55 * radius) / row);
-          j <= Math.ceil((baseY + 0.62 * radius) / row);
-          j++
-        ) {
-          const y = (j + (phase % 1)) * row,
-            dist =
-              ((x - bx) / (scale * 66)) ** 2 +
-              ((y - baseY + scale * 47) / (scale * 68)) ** 2;
-          const n = noise(i * 193 + j - Math.floor(phase));
-          c.globalAlpha =
-            transition * Math.exp(-dist * dist) * (0.44 + 0.54 * n);
-          if ((state.fresh || y >= safeTop) && y < by && c.globalAlpha > 0.025)
-            c.drawImage(
-              atlas,
-              Math.floor(n * letters.length) * 32,
-              n > 0.73 ? 72 : 36,
-              32,
-              36,
-              x - pitch * 0.78,
-              y - pitch * 0.88,
-              pitch * 1.56,
-              pitch * 1.76,
-            );
-        }
-      }
+      spotlight(bx, baseY, scale, state.fresh ? 0 : safeTop, by, transition);
       if (flight) {
         const { phase, active, facing } = flight;
         anatomy(
@@ -1012,7 +1085,7 @@ function mount(node) {
     for (const col of cols) {
       let dist = Math.abs(col.x - x);
       if (dist > 55) continue;
-      const center = Math.round((y - clock * col.speed) / dy),
+      const center = Math.round((y - clock * fallSpeed) / dy),
         radius = Math.sqrt(1 - (dist / 56) ** 2),
         tail = Math.round((4 + (col.seed % 6)) * radius);
       for (let j = -tail; j <= Math.floor(2 * radius); j++) {
@@ -1042,9 +1115,10 @@ function mount(node) {
     if (still.matches || !state || e.button !== 0 || !e.isPrimary) return;
     const p = point(e);
     if (!p) return;
+    advance();
     skip();
+    request();
     if (!state.prefs.rain) return;
-    typingUntil = 0;
     brush = p;
     illuminate(p.x, p.y);
   });
@@ -1052,6 +1126,7 @@ function mount(node) {
     if (brush?.id !== e.pointerId) return;
     const p = point(e);
     if (!p || !(e.buttons & 1)) return end();
+    advance();
     const steps = Math.max(
       1,
       Math.ceil(Math.hypot(p.x - brush.x, p.y - brush.y) / 12),
@@ -1065,12 +1140,9 @@ function mount(node) {
       if (brush?.id === e.pointerId) end();
     });
   listen(window, "beforeinput", () => {
-    if (state?.focused) {
-      if (begin !== null) {
-        skip();
-        paint();
-      }
-      typingUntil = performance.now() + 280;
+    if (state?.focused && begin !== null) {
+      skip();
+      request();
     }
   });
   listen(window, "blur", (e) => {
@@ -1079,41 +1151,63 @@ function mount(node) {
   listen(document, "pointerleave", (e) => {
     if (e.target === document) end();
   });
-  function schedule() {
+  function advance() {
+    const now = performance.now();
+    if (stamp !== null) clock += (now - stamp) / 1000;
+    stamp = now;
+  }
+  function cancel() {
+    clearTimeout(wake);
     cancelAnimationFrame(raf);
-    raf = 0;
-    if (!still.matches && !document.hidden && visible && w && h)
+    raf = wake = 0;
+  }
+  function request() {
+    clearTimeout(wake);
+    wake = 0;
+    if (!raf && visible && !document.hidden && w && h)
       raf = requestAnimationFrame(tick);
   }
-  function tick(now) {
-    if (stamp === null) stamp = now;
-    if (now < typingUntil && !brush) {
-      stamp = now;
-      schedule();
-      return;
-    }
-    const interval = brush || begin !== null ? 32 : state.fresh ? 65 : 82;
-    if (now - stamp >= interval) {
-      clock += Math.min(100, now - stamp) / 1000;
-      stamp = now;
-      if (brush) illuminate(brush.x, brush.y);
-      paint();
-    }
-    schedule();
+  // The moving layers have their own timeline. Wake the canvas only for a changing pose or a gesture.
+  function tick() {
+    raf = 0;
+    advance();
+    if (brush) illuminate(brush.x, brush.y);
+    paint();
+    if (still.matches) return;
+    const cycle = clock % 13.7;
+    let delay = Infinity;
+    if (begin !== null || brush || cols.some((col) => col.lit.size))
+      delay = 1 / 30;
+    else if (!glow.hidden) {
+      if (cycle < 2.84) delay = 2.84 - cycle;
+      else if (cycle >= 4.1 && cycle < 8.56) delay = 8.56 - cycle;
+      else if (cycle >= 11.05) delay = 13.7 - cycle + 2.84;
+      else delay = 1 / 15;
+    } else if (
+      state.companion &&
+      state.focused &&
+      state.fresh &&
+      state.prefs.speech
+    )
+      delay = Math.max(0.05, nextIdle - clock);
+    if (Number.isFinite(delay))
+      wake = setTimeout(request, Math.max(0, delay * 1000 - 18));
   }
   function sync() {
+    cancel();
     end();
     stamp = null;
-    if (still.matches) skip();
-    if (still.matches) for (const col of cols) col.lit.clear();
-    paint();
-    schedule();
+    motion();
+    if (still.matches) {
+      skip();
+      for (const col of cols) col.lit.clear();
+    }
+    request();
   }
   const observer = new IntersectionObserver(([entry]) => {
+    if (visible === entry.isIntersecting) return;
     visible = entry.isIntersecting;
-    if (!visible) end();
-    stamp = null;
-    schedule();
+    sync();
   });
   observer.observe(node);
   listen(document, "visibilitychange", sync);
@@ -1122,8 +1216,11 @@ function mount(node) {
     update,
     stop() {
       observer.disconnect();
+      for (const anim of streams.values()) anim.cancel();
+      field.remove();
+      glow.remove();
       controller.abort();
-      cancelAnimationFrame(raf);
+      cancel();
     },
   };
 }

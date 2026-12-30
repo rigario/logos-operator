@@ -2,7 +2,7 @@
 
 **Follow the white rabbit.** A free, fully animated Matrix theme for Hermes Desktop.
 
-A white rabbit dissolves into falling code, bounds into the distance, then turns back and settles on your prompt. Digital rain falls behind the chat, and you can press and drag to light a trail of characters. The reading area stays dark, and the rain pauses while you type.
+A white rabbit dissolves into falling code, bounds into the distance, then turns back and settles on your prompt. Digital rain falls behind the chat, and you can press and drag to light a trail of characters. The reading area stays dark, and the rain keeps falling as you type.
 
 ![Logos Operator opening](docs/opening.gif)
 
@@ -23,6 +23,10 @@ Click or type to skip the opening. Rain, opening, greetings and speech controls 
 Needs a recent Hermes Desktop with the chat overlay and plugin settings APIs. Tested on Linux with Hermes source revision `8a799af27c`. This is an independent community plugin, not a Nous Research release. Please review [the entire plugin](desktop/plugin.js) before you enable it.
 
 **Coming from the standalone preview?** Quit Desktop and move your old `desktop-plugins/logos-operator` folder outside `desktop-plugins` first. Hermes keeps hand-installed plugins, so leaving it there can hide the new version.
+
+## Update
+
+For a Git install, run `hermes plugins update logos-operator` in the same Hermes environment, then reopen Desktop. On Desktop versions that support Git updates, use **Plugins → Check for updates** and select the update for Logos Operator instead. The separate Pet artwork is unchanged in 0.2.4.
 
 ## Choose your rabbit
 
@@ -48,7 +52,7 @@ If you already have this Pet, back it up outside `pets` before replacing it. Reo
 
 This is a renderer plugin, not a sandbox. It uses the public Desktop SDK and React, with no backend, model calls, downloads, telemetry, tools, shell execution or self-updater.
 
-It saves your scene preferences in plugin storage and nothing else. Passive pointer events give the brush its coordinates. Typing pauses the drawing without reading your text, and it never reads chat history or saves gestures. The animation only runs while it's visible, and System reduced motion freezes it.
+It saves your scene preferences in plugin storage and nothing else. Passive pointer events give the brush its coordinates. Typing skips the opening without reading your text, and it never reads chat history or saves gestures. The animation only runs while it's visible, and System reduced motion freezes it.
 
 For the lightest setup, turn off rain and the opening, choose **Off** and hide the native Pet.
 
