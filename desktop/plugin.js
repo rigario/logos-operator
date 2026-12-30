@@ -61,6 +61,7 @@ const theme = {
 const defaults = {
   mode: "perched",
   rain: true,
+  highlights: 0,
   intro: true,
   text: true,
   speech: true,
@@ -74,7 +75,8 @@ function save(key, value) {
   const next = { ...preferences.get(), [key]: value };
   context.storage.set("scene", next);
   preferences.set(next);
-  if (key === "mode" || !value) context.pet?.clear("logos");
+  if (key === "mode" || (key !== "highlights" && !value))
+    context.pet?.clear("logos");
 }
 function Settings() {
   const p = useValue(preferences),
@@ -111,6 +113,37 @@ function Settings() {
       "Living rain",
       "Hold or drag to light falling code. The rabbit keeps its own halo.",
     ),
+    createElement(ListRow, {
+      title: "Ambient highlights",
+      description:
+        "Bright tips in untouched rain. Zero leaves only your brush.",
+      action: createElement(
+        "label",
+        { style: { display: "flex", alignItems: "center", gap: 10 } },
+        createElement("input", {
+          type: "range",
+          min: 0,
+          max: 3,
+          step: 1,
+          value: p.highlights,
+          disabled: !p.rain,
+          "aria-label": "Ambient highlights",
+          style: { width: 120, accentColor: colors.primary },
+          onChange: (e) => save("highlights", e.currentTarget.valueAsNumber),
+        }),
+        createElement(
+          "span",
+          {
+            style: {
+              minWidth: "2ch",
+              textAlign: "right",
+              fontVariantNumeric: "tabular-nums",
+            },
+          },
+          p.highlights,
+        ),
+      ),
+    }),
     toggle(
       "intro",
       "Cinematic opening",
@@ -137,7 +170,7 @@ function speak(line) {
 export default {
   id,
   name: "Logos Operator",
-  version: "0.2.4",
+  version: "0.2.5",
   defaultEnabled: false,
   register(ctx) {
     context = ctx;
@@ -619,16 +652,27 @@ function mount(node) {
     image.width = 12;
     image.height = rows * dy;
     const pen = image.getContext("2d");
+    const bright = noise(col.seed + 30) < state.prefs.highlights * 0.02;
     for (let i = 0; i < rows; i++) {
       const trail = (col.seed + rows - i) % rows;
       const idx = (Math.imul(i, 17431) ^ Math.imul(col.seed, 7537)) >>> 0;
       pen.globalAlpha =
-        0.014 +
-        Math.pow(1 - trail / rows, 3) * (0.5 + (0.5 * (idx % 47)) / 47) * 0.103;
+        bright && trail < 4
+          ? [0.61, 0.32, 0.2, 0.13][trail]
+          : 0.014 +
+            Math.pow(1 - trail / rows, 3) *
+              (0.5 + (0.5 * (idx % 47)) / 47) *
+              0.103;
       pen.drawImage(
         atlas,
         (idx % letters.length) * 32,
-        trail < 5 ? 36 : 0,
+        bright && trail === 0
+          ? 108
+          : bright && trail === 1
+            ? 72
+            : trail < 5
+              ? 36
+              : 0,
         32,
         36,
         0,
@@ -682,7 +726,7 @@ function mount(node) {
       else if (!play && anim.playState !== "paused") anim.pause();
     }
   }
-  const fallSpeed = 108;
+  const speeds = [72, 108, 162];
   function rain() {
     for (const image of [...field.children]) {
       streams.get(image).cancel();
@@ -692,16 +736,23 @@ function mount(node) {
     if (!state.prefs.rain) return;
     const period = dy * rows;
 
-    const image = canvas();
-    image.width = w;
-    image.height = h + period;
-    const ink = image.getContext("2d");
-    for (const col of cols) {
-      const ribbon = strip(col);
-      for (let y = -dy / 2; y < image.height; y += period)
-        ink.drawImage(ribbon, col.x - 6, Math.round(y));
+    for (const speed of speeds) {
+      const image = canvas();
+      const height = h + period;
+      image.width = Math.ceil(w * 0.6);
+      image.height = Math.ceil(height * 0.6);
+      const ink = image.getContext("2d");
+      ink.scale(image.width / w, image.height / height);
+      for (const col of cols) {
+        if (col.speed !== speed) continue;
+        const ribbon = strip(col);
+        for (let y = -dy / 2; y < height; y += period)
+          ink.drawImage(ribbon, col.x - 6, Math.round(y));
+      }
+      scroll(field, image, period, speed);
+      image.style.width = `${w}px`;
+      image.style.height = `${height}px`;
     }
-    scroll(field, image, period, fallSpeed);
   }
   function weave(pitch, seed) {
     const sheet = canvas();
@@ -799,6 +850,7 @@ function mount(node) {
       end();
       for (const col of cols) col.lit.clear();
     }
+    const densityChanged = state?.prefs.highlights !== chat.prefs.highlights;
     state = chat;
     w = Math.round(chat.width);
     h = Math.round(chat.height);
@@ -823,13 +875,17 @@ function mount(node) {
           cols[i] || {
             x: i * dx + 5,
             seed: Math.floor(noise(21 + i) * 650),
+            speed: speeds[Math.floor(noise(i + 91) * speeds.length)],
 
             lit: new Map(),
           },
       );
-      if (chat.prefs.rain && !field.hidden) rain();
-    }
-    if (chat.prefs.rain === field.hidden) rain();
+      rain();
+    } else if (
+      chat.prefs.rain === field.hidden ||
+      (densityChanged && chat.prefs.rain)
+    )
+      rain();
     field.hidden = !chat.prefs.rain;
     const { left, top, width } = chat.composer;
     const a = chat.fresh ? top : 0,
@@ -946,7 +1002,7 @@ function mount(node) {
     }
     for (const col of cols) {
       if (!col.lit.size) continue;
-      const offset = clock * fallSpeed;
+      const offset = (Math.floor(clock * 30) * col.speed) / 30;
       for (const [k, light] of col.lit) {
         const y = k * dy + offset;
         if (y > h + dy) {
@@ -954,8 +1010,7 @@ function mount(node) {
           continue;
         }
         if (y < -dy) continue;
-        const idx = (Math.imul(k, 17431) ^ Math.imul(col.seed, 7537)) >>> 0;
-        let alpha = light * (0.76 + (0.24 * (idx % 47)) / 47);
+        let alpha = light.alpha;
         const protectedArea = state.fresh
           ? y >= by &&
             y < by + 62 &&
@@ -967,11 +1022,10 @@ function mount(node) {
         if (protectedArea) alpha *= 0.075;
         if (alpha < 0.012) continue;
         c.globalAlpha = Math.min(1, alpha);
-        const tone = light > 0.82 ? 3 : light > 0.56 ? 2 : 1;
         c.drawImage(
           atlas,
-          (idx % letters.length) * 32,
-          tone * 36,
+          light.sx,
+          light.sy,
           32,
           36,
           col.x - 6,
@@ -1085,7 +1139,7 @@ function mount(node) {
     for (const col of cols) {
       let dist = Math.abs(col.x - x);
       if (dist > 55) continue;
-      const center = Math.round((y - clock * fallSpeed) / dy),
+      const center = Math.round((y - clock * col.speed) / dy),
         radius = Math.sqrt(1 - (dist / 56) ** 2),
         tail = Math.round((4 + (col.seed % 6)) * radius);
       for (let j = -tail; j <= Math.floor(2 * radius); j++) {
@@ -1093,7 +1147,15 @@ function mount(node) {
           strength =
             radius *
             (j === 0 ? 1 : j > 0 ? 0.42 : 0.84 * (1 + j / (tail + 1)) + 0.14);
-        col.lit.set(k, Math.max(col.lit.get(k) || 0, strength));
+        if ((col.lit.get(k)?.strength ?? 0) >= strength) continue;
+        const row = ((k % rows) + rows) % rows;
+        const idx = (Math.imul(row, 17431) ^ Math.imul(col.seed, 7537)) >>> 0;
+        col.lit.set(k, {
+          strength,
+          alpha: strength * (0.76 + (0.24 * (idx % 47)) / 47),
+          sx: (idx % letters.length) * 32,
+          sy: strength > 0.82 ? 108 : strength > 0.56 ? 72 : 36,
+        });
       }
     }
   }
@@ -1191,7 +1253,7 @@ function mount(node) {
     )
       delay = Math.max(0.05, nextIdle - clock);
     if (Number.isFinite(delay))
-      wake = setTimeout(request, Math.max(0, delay * 1000 - 18));
+      wake = setTimeout(request, Math.max(0, delay * 1000 - 11));
   }
   function sync() {
     cancel();

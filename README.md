@@ -18,6 +18,8 @@ hermes plugins install rigario/logos-operator
 2. Enable **Logos Operator** under Plugins.
 3. Select **Logos Operator** in Appearance and use **Dark** mode.
 
+The streams fall at three speeds. **Ambient highlights** adds brighter tips even when the mouse is still. Leave it at **0** (default) for dim rain, or choose **1–3** for occasional highlights. Dragging lights up drops at any setting when rain is enabled.
+
 Click or type to skip the opening. Rain, opening, greetings and speech controls are in **Settings → Plugins → Logos Operator**.
 
 Needs a recent Hermes Desktop with the chat overlay and plugin settings APIs. Tested on Linux with Hermes source revision `8a799af27c`. This is an independent community plugin, not a Nous Research release. Please review [the entire plugin](desktop/plugin.js) before you enable it.
