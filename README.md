@@ -52,6 +52,10 @@ It saves your scene preferences in plugin storage and nothing else. Passive poin
 
 For the lightest setup, turn off rain and the opening, choose **Off** and hide the native Pet.
 
+## License
+
+The Logos Operator plugin and its Hermes Desktop theme (skin), including the bundled Logos Rabbit artwork and animations, are released under the [MIT License](LICENSE).
+
 ## Uninstall
 
 Switch themes, disable Logos and uninstall it with Hermes' plugin manager. Deselect the optional Pet and move its folder out of `pets` separately.
